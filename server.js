@@ -1,37 +1,32 @@
 require("dotenv").config();
 const express = require("express");
 const http = require("http");
-const mongoose = require("mongoose");
 const cors = require("cors");
 const { Server } = require("socket.io");
 
 const app = express();
 
+/* ========================
+   CORS
+======================== */
 app.use(
   cors({
     origin: [
       "http://localhost:3000",
       "https://synctub.netlify.app"
     ],
-    methods: ["GET", "POST", "PUT", "DELETE"],
-    credentials: true
+    methods: ["GET", "POST"],
   })
 );
 
 app.use(express.json());
 
 /* ========================
-   MONGODB
+   BASIC ROUTE (optional)
 ======================== */
-mongoose.connect(process.env.MONGO_URI)
-  .then(() => console.log("✅ MongoDB Connected"))
-  .catch(err => console.log("Mongo Error:", err));
-
-/* ========================
-   AUTH ROUTES
-======================== */
-const authRoutes = require("./routes/auth");
-app.use("/api/auth", authRoutes);
+app.get("/", (req, res) => {
+  res.send("🚀 SyncTube Backend Running");
+});
 
 /* ========================
    ROOM MEMORY STORE
@@ -50,22 +45,21 @@ const io = new Server(server, {
       "https://synctub.netlify.app"
     ],
     methods: ["GET", "POST"],
-    credentials: true
   }
 });
 
-
+/* ========================
+   SOCKET LOGIC
+======================== */
 io.on("connection", (socket) => {
   console.log("🟢 Connected:", socket.id);
 
-  /* ========================
-     JOIN ROOM
-  ======================== */
+  /* JOIN ROOM */
   socket.on("join_room", ({ roomId, videoId }) => {
     socket.join(roomId);
     socket.roomId = roomId;
 
-    // If room doesn't exist and host sends videoId → create room
+    // Create room if host provides videoId
     if (!rooms[roomId] && videoId) {
       rooms[roomId] = { videoId };
     }
@@ -75,19 +69,12 @@ io.on("connection", (socket) => {
 
     io.to(roomId).emit("user_count", count);
 
-    // Send videoId to everyone
     if (rooms[roomId]) {
       io.to(roomId).emit("room_data", rooms[roomId]);
     }
-
-    if (count > 1) {
-      io.to(roomId).emit("partner_joined");
-    }
   });
 
-  /* ========================
-     VIDEO SYNC
-  ======================== */
+  /* VIDEO SYNC */
   socket.on("play_video", ({ roomId, currentTime }) => {
     socket.to(roomId).emit("play_video", { currentTime });
   });
@@ -104,9 +91,7 @@ io.on("connection", (socket) => {
     socket.to(roomId).emit("sync_time", { currentTime });
   });
 
-  /* ========================
-     CHAT
-  ======================== */
+  /* CHAT */
   socket.on("send_message", ({ roomId, text }) => {
     io.to(roomId).emit("receive_message", {
       text,
@@ -115,18 +100,12 @@ io.on("connection", (socket) => {
     });
   });
 
-  /* ========================
-     EMOJI
-  ======================== */
+  /* EMOJI */
   socket.on("send_emoji", ({ roomId, emoji }) => {
-    io.to(roomId).emit("receive_emoji", {
-      emoji
-    });
+    io.to(roomId).emit("receive_emoji", { emoji });
   });
 
-  /* ========================
-     DISCONNECT
-  ======================== */
+  /* DISCONNECT */
   socket.on("disconnect", () => {
     console.log("🔴 Disconnected:", socket.id);
 
@@ -135,7 +114,6 @@ io.on("connection", (socket) => {
       const count = clients ? clients.size : 0;
 
       io.to(socket.roomId).emit("user_count", count);
-      io.to(socket.roomId).emit("partner_left");
 
       // Delete room if empty
       if (count === 0) {
@@ -145,6 +123,9 @@ io.on("connection", (socket) => {
   });
 });
 
+/* ========================
+   START SERVER
+======================== */
 const PORT = process.env.PORT || 5000;
 
 server.listen(PORT, () => {
